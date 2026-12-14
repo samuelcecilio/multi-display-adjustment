@@ -56,7 +56,22 @@ class DdcutilService {
             </interface>
         </node>`
 
-    async init() {
+    /**
+     * Connects to ddcutil-service. D-Bus starts the service if it is not
+     * running, and the service detects the displays when it starts, so this
+     * waits until the displays are first needed. Can be called again: the
+     * connection is made once, and tried again if it failed.
+     */
+    init() {
+        this._initPromise ??= this._createProxy().catch(error => {
+            this._initPromise = null
+            throw error
+        })
+
+        return this._initPromise
+    }
+
+    async _createProxy() {
         const DdcutilProxy = Gio.DBusProxy.makeProxyWrapper(this._ddcutilInterface)
 
         this._proxy = await new Promise((resolve, reject) => {

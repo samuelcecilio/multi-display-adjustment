@@ -5,6 +5,7 @@
 // A fork of Display Adjustment by Maciej Wójcik,
 // https://gitlab.com/w8jcik/display-adjustment
 
+import GLib from 'gi://GLib'
 import GObject from 'gi://GObject'
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js'
@@ -20,6 +21,14 @@ import { pairDisplays } from './display-pairing.js'
 import { InlineSliders } from './inline-sliders.js'
 import { installMockServices } from './mock-loader.js'
 
+/**
+ * How long the displays must go without a change before they are detected over
+ * DDC/CI. On DisplayPort, DDC/CI shares the AUX channel that the driver trains
+ * the link over while a display is turned on, and reading a display then can
+ * make that training fail and leave the display dark (#48). Training, retries
+ * included, took about 4 seconds there.
+ */
+const DDC_DETECT_DELAY_S = 8
 
 const DisplaysAdjustmentsIndicator = GObject.registerClass(
 class DisplaysAdjustmentsIndicator extends SystemIndicator {
@@ -59,6 +68,8 @@ export default class DisplaysAdjustmentsExtension extends Extension {
         this._previousSignature = null
         this._displays = []
         this._inline = null
+        this._detectDelayId = null
+        this._monitorsGeneration = 0
 
         this._displayConfigService = new DisplayConfigService()
         this._ddcutilService = new DdcutilService()
@@ -109,33 +120,84 @@ export default class DisplaysAdjustmentsExtension extends Extension {
         // Development hook, which does nothing in a release. See "Mock displays" in dev.md.
         installMockServices(displayConfigService, ddcutilService)
 
+        // ddcutil-service is connected to later, by the first detection
         await displayConfigService.init()
-        await ddcutilService.init()
 
         if (this._displayConfigService !== displayConfigService) {
             return
         }
 
-        displayConfigService.connectMonitorsChanged(() => {
-            this._syncDisplays().catch(error => logError(error, '[multi-display-adjustment] Could not list displays'))
-        })
+        displayConfigService.connectMonitorsChanged(() => this._onMonitorsChanged())
 
-        await this._syncDisplays()
+        // Right after login Mutter is still switching modes from the login screen
+        this._scheduleDetection()
+    }
+
+    _onMonitorsChanged() {
+        this._monitorsGeneration++
+
+        this._dropRemovedDisplays().catch(error => logError(error, '[multi-display-adjustment] Could not list displays'))
+        this._scheduleDetection()
+    }
+
+    /**
+     * Detects the displays over DDC/CI once they have gone DDC_DETECT_DELAY_S
+     * without a change. Every change starts the wait over.
+     */
+    _scheduleDetection() {
+        if (this._detectDelayId) {
+            GLib.Source.remove(this._detectDelayId)
+        }
+
+        this._detectDelayId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, DDC_DETECT_DELAY_S, () => {
+            this._detectDelayId = null
+            this._syncDisplays().catch(error => logError(error, '[multi-display-adjustment] Could not list displays'))
+
+            return GLib.SOURCE_REMOVE
+        })
+    }
+
+    /**
+     * Takes away at once the sliders of displays Mutter no longer has, while
+     * the detection waits. This asks Mutter only, and nothing goes over DDC/CI.
+     */
+    async _dropRemovedDisplays() {
+        const displayConfigService = this._displayConfigService
+        const generation = this._monitorsGeneration
+
+        const mutterDisplays = await displayConfigService.getDisplays()
+
+        if (this._displayConfigService !== displayConfigService || this._monitorsGeneration !== generation) {
+            return
+        }
+
+        const present = new Set(mutterDisplays.map(display => `${display.key}#${display.connector}`))
+        const remaining = this._displays.filter(display => present.has(`${display.key}#${display.connector}`))
+
+        if (remaining.length < this._displays.length) {
+            this._showDisplays(remaining)
+        }
     }
 
     async _syncDisplays() {
         const displayConfigService = this._displayConfigService
         const ddcutilService = this._ddcutilService
+        const generation = this._monitorsGeneration
+
+        await ddcutilService.init()
 
         const mutterDisplays = await displayConfigService.getDisplays()
         const ddcDisplays = await ddcutilService.getDisplays()
 
-        if (this._displayConfigService !== displayConfigService) {
+        // When the displays changed meanwhile, a new detection is already scheduled
+        if (this._displayConfigService !== displayConfigService || this._monitorsGeneration !== generation) {
             return
         }
 
-        const displays = pairDisplays(mutterDisplays, ddcDisplays)
+        this._showDisplays(pairDisplays(mutterDisplays, ddcDisplays))
+    }
 
+    _showDisplays(displays) {
         const signature = displays.map(display => `${display.key}#${display.displayId}#${display.name}#${display.connector}`)
 
         devLog('[multi-display-adjustment] previous displays', this._previousSignature, 'displays', signature)
@@ -154,6 +216,11 @@ export default class DisplaysAdjustmentsExtension extends Extension {
     }
 
     disable() {
+        if (this._detectDelayId) {
+            GLib.Source.remove(this._detectDelayId)
+            this._detectDelayId = null
+        }
+
         this._displayConfigService.disconnectMonitorsChanged()
 
         this._settings.disconnectObject(this)
