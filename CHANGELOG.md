@@ -2,7 +2,7 @@
 
 See `git log` and `git blame` for per-line authorship.
 
-## Unreleased
+## 1.5.1 (2026-12-14)
 
 ### Fixed
 
@@ -10,9 +10,10 @@ See `git log` and `git blame` for per-line authorship.
   plugged in, until its cable was plugged in again. The extension read the displays over DDC/CI
   while the driver was still turning the display on, over the same channel. It now waits until the
   displays have gone 8 seconds without a change, at login too, so new sliders show up that much
-  later. Sliders of an unplugged display still go away at once ([#48]).
+  later. Sliders of an unplugged display still go away at once ([#48], [#49]).
 
 [#48]: https://github.com/samuelcecilio/multi-display-adjustment/issues/48
+[#49]: https://github.com/samuelcecilio/multi-display-adjustment/pull/49
 
 ## 1.5.0 (2026-10-17)
 
