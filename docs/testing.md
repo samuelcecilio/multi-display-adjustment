@@ -151,9 +151,13 @@ can be done, and the rest needs real displays.
 Only with real displays, since the mock has neither.
 
 - [ ] Plug in an external display while the session runs. It gets its sliders without a new login,
-  and the number in the preferences follows.
-- [ ] Unplug it. The sliders go away and nothing is left behind, and with the last one the tile
-  hides.
+  about 8 seconds later, and the number in the preferences follows.
+- [ ] Unplug it. The sliders go away right away and nothing is left behind, and with the last one
+  the tile hides.
+- [ ] If you have a USB-C dock or another DisplayPort connection, plug it in a few times, also right
+  after login. The display turns on every time, and `journalctl -k` shows no
+  `link training` or `core_link_write_dpcd` errors
+  ([#48](https://github.com/samuelcecilio/multi-display-adjustment/issues/48)).
 - [ ] Two displays of the same model are told apart, each slider writes to its own display, and
   after plugging one out and in they are still paired the same way.
 - [ ] A display that does not report a serial number still gets sliders. Note its model, since the

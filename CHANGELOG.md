@@ -2,6 +2,18 @@
 
 See `git log` and `git blame` for per-line authorship.
 
+## Unreleased
+
+### Fixed
+
+* An external display behind a USB-C dock or another DisplayPort connection could stay dark when
+  plugged in, until its cable was plugged in again. The extension read the displays over DDC/CI
+  while the driver was still turning the display on, over the same channel. It now waits until the
+  displays have gone 8 seconds without a change, at login too, so new sliders show up that much
+  later. Sliders of an unplugged display still go away at once ([#48]).
+
+[#48]: https://github.com/samuelcecilio/multi-display-adjustment/issues/48
+
 ## 1.5.0 (2026-10-17)
 
 ### Added
